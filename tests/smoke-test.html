@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HSK 3 · 500 mots en 25 jours</title>
+  <meta name="description" content="Application de mémorisation des 500 mots HSK 3 : 20 mots par jour, exercices, jeux et suivi des progrès.">
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-hanzi">汉</span>
+      <div class="brand-text">
+        <h1>HSK 3 · 500 mots</h1>
+        <p>25 jours · 20 mots par jour</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn btn-ghost" id="btn-review-top">Réviser <span class="badge" id="due-count">0</span></button>
+      <button class="btn btn-ghost" id="btn-method-top">Méthode</button>
+    </div>
+  </header>
+
+  <nav class="nav" id="nav">
+    <button class="nav-btn" data-route="#/">Accueil</button>
+    <button class="nav-btn" data-route="#/review">Révision</button>
+    <button class="nav-btn" data-route="#/write">Atelier d'écriture</button>
+    <button class="nav-btn" data-route="#/games">Jeux</button>
+    <button class="nav-btn" data-route="#/stats">Progrès</button>
+  </nav>
+
+  <main id="app" class="app"></main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="../js/data.js"></script>
+  <script src="../js/app.js"></script>
+<script>
+(function(){
+  const t = new URLSearchParams(location.search).get("t");
+  const out = (s) => { document.title = "RESULT " + s; };
+  function click(el){ if(!el){ out("MISSING"); return; } el.click(); }
+  setTimeout(function(){
+    try {
+      if (t === "qcm") {
+        location.hash = "#/day/1/ex/qcm-py";
+        setTimeout(function(){
+          const ok = document.querySelector('.option[data-ok="true"]');
+          click(ok);
+          setTimeout(function(){
+            const fb = document.querySelector(".feedback");
+            const pr = document.querySelector(".quiz-progress");
+            out("qcm feedback=[" + (fb?fb.textContent:"none") + "] prog=[" + (pr?pr.textContent:"none") + "] ls=" + (localStorage.getItem("hsk3_500_state_v1")||"").length);
+          }, 800);
+        }, 300);
+      } else if (t === "match") {
+        location.hash = "#/day/1/ex/match-py";
+        setTimeout(function(){
+          const L0 = document.querySelectorAll(".match-col")[0].querySelector("button"); const id = L0.dataset.id; click(L0); setTimeout(function(){ const R0 = document.querySelectorAll(".match-col")[1].querySelector("button[data-id=\"" + id + "\"]"); click(R0); }, 100);
+          setTimeout(function(){
+            const h = document.querySelector(".day-header p");
+            out("match header=[" + (h?h.textContent:"none") + "]");
+          }, 500);
+        }, 300);
+      } else if (t === "write") {
+        location.hash = "#/day/1/write";
+        setTimeout(function(){
+          const ta = document.getElementById("writer");
+          if(!ta){ out("NO WRITER"); return; }
+          ta.value = "我今天搬家，朋友们来帮助我。";
+          ta.dispatchEvent(new Event("input", {bubbles:true}));
+          setTimeout(function(){
+            out("write count=[" + document.getElementById("wcount").textContent + "] used=[" + document.getElementById("wused").textContent + "]");
+          }, 600);
+        }, 300);
+      } else if (t === "sprint") {
+        location.hash = "#/games/sprint";
+        setTimeout(function(){
+          const o = document.querySelector(".option");
+          click(o);
+          setTimeout(function(){
+            out("sprint fb=[" + (document.querySelector(".feedback")||{textContent:"none"}).textContent + "] score=[" + (document.querySelector("#sprint-score")||{textContent:"none"}).textContent + "]");
+          }, 600);
+        }, 400);
+      } else if (t === "build") {
+        location.hash = "#/day/1/ex/build";
+        setTimeout(function(){
+          const pyt = document.querySelector(".quiz-prompt-py").textContent.replace(/\s+/g, " ").trim();
+          const cand = window.HSK_WORDS.filter(function(w){ return w[1] === pyt; });
+          if (!cand.length) { out("NO CAND FOR [" + pyt + "]"); return; }
+          const ans = cand[0][0];
+          Array.from(ans).forEach(function(ch, k){
+            setTimeout(function(){
+              const tile = Array.prototype.slice.call(document.querySelectorAll(".char-tile")).filter(function(b){ return b.dataset.char === ch && !b.disabled; })[0];
+              click(tile);
+            }, k * 200);
+          });
+          setTimeout(function(){ out("build ans=" + ans + " prog=[" + document.querySelector(".quiz-progress").textContent + "] fb=[" + document.querySelector(".feedback").textContent + "]"); }, ans.length * 200 + 650);
+        }, 300);
+      } else if (t === "memory") {
+        location.hash = "#/games/memory";
+        setTimeout(function(){
+          click(document.querySelectorAll(".memory-card")[0]);
+          setTimeout(function(){
+            click(document.querySelectorAll(".memory-card")[1]);
+            setTimeout(function(){ out("memory opened=" + Array.prototype.filter.call(document.querySelectorAll(".memory-card"), function(c){ return c.classList.contains("open"); }).length + " header=[" + document.querySelector(".day-header p").textContent + "]"); }, 600);
+          }, 150);
+        }, 500);
+      } else if (t === "hide") {
+        location.hash = "#/day/1";
+        setTimeout(function(){
+          click(document.querySelector('[data-act="toggle-hide"]'));
+          setTimeout(function(){
+            const list = document.querySelector(".word-list");
+            click(document.querySelector('[data-act="known"]'));
+            setTimeout(function(){
+              out("hide class=[" + (list?list.className:"none") + "] btn=[" + document.querySelector('[data-act="toggle-hide"]').textContent + "] knownRows=" + document.querySelectorAll(".word-row.known").length + " ls=" + (localStorage.getItem("hsk3_500_state_v1")||"").length);
+            }, 400);
+          }, 300);
+        }, 300);
+      } else if (t === "nav") {
+        document.querySelector('.nav-btn[data-route="#/stats"]').click();
+        setTimeout(function(){ out("hash=" + location.hash + " title=[" + document.querySelector(".page-title").textContent + "]"); }, 500);
+      } else { out("no test"); }
+    } catch(e) { out("ERR " + e.message); }
+  }, 300);
+})();
+</script></body>
+</html>
+
+
+
+
