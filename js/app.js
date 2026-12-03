@@ -1089,7 +1089,7 @@
         '<div class="auth-tabs"><button class="' + (login ? "active" : "") + '" data-act="auth-tab" data-tab="login">Connexion</button>' +
         '<button class="' + (!login ? "active" : "") + '" data-act="auth-tab" data-tab="signup">Inscription</button></div>' +
         "<h2>" + (login ? "Bon retour parmi nous" : "Créer votre compte") + "</h2>" +
-        '<p class="auth-sub">' + (login ? "Retrouvez votre progression et vos cours." : "L'accès à l'application est réservé aux personnes inscrites.") + "</p>" +
+        '<p class="auth-sub">' + (login ? "Retrouvez votre session et vos cours." : "L'accès à l'application est réservé aux personnes inscrites.") + "</p>" +
         '<form id="auth-form" class="auth-form" data-kind="' + authUI.tab + '">' +
         (!login ? '<label>Prénom ou pseudo<input id="auth-name" maxlength="40" autocomplete="nickname" placeholder="Ex. Mei" required></label>' : "") +
         '<label>Adresse e-mail<input id="auth-email" type="email" maxlength="254" autocomplete="email" placeholder="vous@exemple.com" required></label>' +
@@ -1107,7 +1107,7 @@
       '<div class="auth-card"><div class="auth-brand"><span class="brand-hanzi">汉</span><div><strong>HSK 3 · 500 mots</strong><small>Votre professeur de chinois</small></div></div>' + body + "</div>" +
       '<aside class="auth-side">' +
       '<h3>Un programme complet, pas une simple liste</h3>' +
-      '<ul><li>500 mots · 25 jours · 20 mots par jour</li><li>12 leçons de grammaire avec exercices</li><li>6 textes de lecture et leur étude détaillée</li><li>Robot d\'écoute, jeux et révisions espacées</li><li>Professeur qui explique et génère des tests</li><li>Progression synchronisée avec votre compte</li></ul>' +
+      '<ul><li>500 mots · 25 jours · 20 mots par jour</li><li>12 leçons de grammaire avec exercices</li><li>6 textes de lecture et leur étude détaillée</li><li>Robot d\'écoute, jeux et révisions espacées</li><li>Professeur qui explique et génère des tests</li><li>Progression enregistrée et reprise sur cet appareil</li></ul>' +
       '<p class="auth-note">' + esc(authNotice()) + "</p>" +
       "</aside></div>";
 
