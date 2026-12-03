@@ -2,3 +2,8 @@ Thumbs.db
 .DS_Store
 .vscode/
 node_modules/
+
+tests/_cp*
+tests/_chrome*
+tests/_live*
+tests/_module_dom.html
