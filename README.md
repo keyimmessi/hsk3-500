@@ -1,113 +1,284 @@
 # HSK 3 — 500 mots en 25 jours
 
-Application web autonome (HTML + CSS + JavaScript, **aucune dépendance, aucune installation**) pour apprendre les 500 mots du nouveau programme HSK 3, à raison de **20 mots par jour pendant 25 jours**.
+Application web complète pour apprendre les 500 mots HSK 3, conçue comme un véritable parcours guidé : 20 mots par jour, mémorisation active, exercices variés, 12 leçons de grammaire, 6 textes de lecture, robot de prononciation, professeur intégré, jeux et suivi de progression.
 
-Chaque jour : la liste des 20 mots (caractères + pinyin coloré par ton + traduction française), une séance de mémorisation guidée de 25 minutes, six types d'exercices, un atelier d'écriture et des jeux.
+**Technologies : HTML + CSS + JavaScript uniquement.** Aucun `npm install`, aucun build, aucune dépendance obligatoire. Le projet s’ouvre directement dans VS Code et se lance dans un navigateur.
 
 ---
 
 ## 1. Ouvrir le projet dans VS Code
 
-1. Décompressez le dossier `hsk3-500` (ou copiez-le) où vous voulez, par exemple `Documents\hsk3-500`.
-2. Ouvrez VS Code → **Fichier ▸ Ouvrir le dossier…** → choisissez le dossier `hsk3-500`.
-3. Pour lancer l'application, deux possibilités :
-   - **Le plus simple** : double-cliquez sur `index.html` (ou clic droit dans VS Code → *Reveal in File Explorer* → double-clic). Tout fonctionne en `file://`, sans serveur.
-   - **Conseillé pour développer** : installez l'extension **Live Server**, clic droit sur `index.html` → *Open with Live Server*. La page se recharge automatiquement à chaque modification.
+1. Téléchargez ou décompressez le dossier `hsk3-500`.
+2. Dans VS Code : **Fichier ▸ Ouvrir le dossier…**, puis sélectionnez `hsk3-500`.
+3. Pour lancer l’application :
+   - le plus simple : double-cliquez sur `index.html` ;
+   - recommandé pour développer : installez l’extension **Live Server**, puis clic droit sur `index.html` → **Open with Live Server**.
 
-Aucun `npm install`, aucun build : les trois fichiers sont chargés directement par le navigateur.
+Aucune installation de Node.js n’est nécessaire pour utiliser l’application. Node.js sert uniquement aux tests automatiques facultatifs.
 
-## 2. Structure du dossier
+---
 
-```
+## 2. Structure du projet
+
+```text
 hsk3-500/
-├── index.html        # la page (structure, barre de navigation, zones)
-├── README.md         # ce document
-├── Fiche_500_mots_HSK3.pdf  # la fiche des 500 mots, prête à imprimer
+├── index.html                # page principale et chargement des scripts
+├── README.md                 # ce document
+├── Fiche_500_mots_HSK3.pdf   # fiche imprimable des 500 mots
 ├── css/
-│   └── style.css     # tout le design (couleurs, cartes, exercices, responsive)
+│   ├── style.css             # styles de base (couleurs, typographie, composants)
+│   └── extra.css             # styles des modules avancés (grammaire, lecture, robot…)
 ├── js/
-│   ├── data.js       # LES 500 MOTS : [caractères, pinyin, français]
-│   └── app.js        # toute la logique : routes, exercices, jeux, progression
+│   ├── config.js             # configuration Supabase et IA (facultatif)
+│   ├── data.js               # les 500 mots : [caractère, pinyin, traduction]
+│   ├── content.js            # 12 leçons de grammaire, culture, virelangues, devinettes
+│   ├── readings.js           # 6 textes de lecture + questions + étude de texte
+│   ├── teacher.js            # professeur hors ligne + connecteur IA optionnel
+│   ├── auth.js               # inscription, vérification, session, sécurité
+│   └── app.js                # navigation, vues, exercices, jeux, suivi
+├── captures/                 # captures d’écran de présentation
 └── tests/
-    └── smoke-test.html  # autotest interne (facultatif, voir §8)
+    ├── smoke-test.html       # test rapide des exercices historiques
+    ├── feature-test.html     # test inscription + accès + modules
+    └── module-test.html      # test complet des 28 modules
 ```
 
-Ordre de chargement dans `index.html` : `data.js` **puis** `app.js` (le second lit le premier).
+**Ordre de chargement important** dans `index.html` : `config.js`, `data.js`, `content.js`, `readings.js`, `teacher.js`, `auth.js`, puis `app.js`.
 
-## 3. Les données (`js/data.js`)
+---
+
+## 3. Le programme des 25 jours
+
+Les 500 mots de `js/data.js` sont regroupés par jour :
+
+- **20 mots par jour**, pendant **25 jours** ;
+- chaque journée propose quatre espaces : **Liste**, **Mémoriser**, **Exercices**, **Écrire** ;
+- la liste affiche pour chaque mot : **caractères**, **pinyin** (couleurs par ton), **traduction française**, bouton de prononciation et bouton « vu » ;
+- la progression est enregistrée dans le navigateur et reprise à la prochaine ouverture.
+
+### Méthode de mémorisation (25 minutes)
+
+1. **Écouter** chaque mot et le répéter à voix haute en exagérant le ton.
+2. **Créer une image mentale** reliant le son, l’image et le sens.
+3. **Se tester** en masquant le pinyin et la traduction.
+4. **Écrire** les caractères sur papier, puis composer des phrases.
+5. **Ancrer** avec un exercice ou un jeu, puis réviser le lendemain grâce à la répétition espacée.
+
+---
+
+## 4. Les exercices
+
+Chaque journée propose six types d’exercices, corrigés immédiatement :
+
+| Exercice | Principe | Compétence travaillée |
+|---|---|---|
+| Paires caractère ↔ pinyin | associer 5 caractères à 5 pinyin | prononciation |
+| Paires caractère ↔ traduction | associer 5 caractères à 5 sens | compréhension |
+| QCM pinyin | 1 caractère, 4 pinyin, 1 bonne réponse | discrimination des tons |
+| QCM traduction | 1 caractère, 4 traductions | sens et nuance |
+| Remets les caractères | reconstruire le mot avec des intrus | orthographe et ordre |
+| Écoute et choisis | le mot est prononcé, choisir parmi 4 caractères | écoute active |
+
+Les erreurs sont enregistrées : les mots fragiles reviennent dans la révision et dans les statistiques.
+
+### Jeux
+
+- **Memory** : 8 paires caractère / pinyin, 16 cartes à retourner.
+- **Flash** : le mot s’affiche 2 secondes, puis il faut retrouver le sens.
+- **Sprint 60 s** : un maximum de QCM en une minute, avec record personnel.
+
+---
+
+## 5. Grammaire : 12 leçons
+
+Le module **Grammaire** contient 12 leçons expliquées en français, avec exemples chinois, pinyin, traduction et astuces :
+
+1. Les classificateurs (量词)
+2. 的 / 地 / 得
+3. Le passé avec 了
+4. L’expérience avec 过
+5. 着 et 正在
+6. La construction 把
+7. La construction 被
+8. La comparaison avec 比
+9. Les connecteurs logiques
+10. 越来越
+11. Les adverbes 才 / 就 / 都 / 也 / 还
+12. Les compléments 得 / 完 / 到 / 开
+
+Chaque leçon propose **3 à 4 exercices** : QCM, texte à compléter et remise en ordre. Les résultats sont conservés.
+
+---
+
+## 6. Lecture et étude de texte
+
+Le module **Lecture** contient **6 textes** construits presque exclusivement avec les 500 mots du programme :
+
+- une nouvelle maison ;
+- une journée au bureau ;
+- l’hiver dans le nord ;
+- une compétition ;
+- à la bibliothèque ;
+- un petit changement écologique.
+
+Pour chaque texte :
+
+- texte chinois + **traduction française affichable** ;
+- **vocabulaire** avec pinyin et sens ;
+- **point de grammaire** ;
+- **4 questions QCM** avec explication de la bonne réponse ;
+- **2 questions ouvertes** pour l’étude de texte ;
+- bouton pour marquer le texte comme étudié.
+
+---
+
+## 7. Robot de prononciation
+
+Le module **Robot** entraîne l’écoute et la reconnaissance des caractères :
+
+- mode **mots** : le robot prononce un mot, l’élève choisit le bon caractère parmi plusieurs propositions ;
+- mode **tons** : le robot prononce une syllabe, l’élève identifie le ton ;
+- 10 questions, 3 vies, score final et possibilité de réécouter.
+
+La synthèse vocale utilise les voix chinoises installées sur l’ordinateur (Windows : Paramètres ▸ Heure et langue ▸ Langue ▸ Chinois ▸ Synthèse vocale).
+
+---
+
+## 8. Professeur intégré
+
+Le module **Professeur** répond aux questions sur :
+
+- les 12 leçons de grammaire ;
+- un mot précis, son pinyin, son sens, une phrase d’exemple ;
+- les textes de lecture ;
+- l’organisation du programme et les méthodes de mémorisation ;
+- les tons, la prononciation et les révisions.
+
+Deux modes :
+
+- **hors ligne** : réponses pédagogiques intégrées, aucune connexion ni clé nécessaire ;
+- **IA en ligne (facultatif)** : si vous renseignez une clé API compatible OpenAI dans **Compte ▸ Réglages IA**, le professeur peut générer des explications et des exercices personnalisés. La clé reste dans le navigateur et n’est jamais publiée.
+
+---
+
+## 9. Comptes, vérification et sécurité
+
+### Mode démonstration local (par défaut)
+
+Tant que `js/config.js` ne contient pas d’identifiants Supabase, l’application fonctionne en **mode démo local** :
+
+- inscription avec nom, e-mail et mot de passe ;
+- un **code de vérification à 6 chiffres** s’affiche à l’écran (aucun e-mail réel n’est envoyé) ;
+- après saisie du code, l’accès est débloqué ;
+- session conservée 30 jours dans le navigateur ;
+- les comptes déjà inscrits sont reconnus et peuvent se reconnecter.
+
+Ce mode permet de tester tout le parcours sans serveur, mais **il n’envoie pas de vrais e-mails**. Pour une vérification par e-mail réelle, configurez Supabase.
+
+### Mode réel avec e-mail (Supabase)
+
+1. Créez un projet gratuit sur [supabase.com](https://supabase.com).
+2. Dans **Authentication ▸ Providers ▸ Email**, activez **Confirm email**.
+3. Dans **Authentication ▸ URL Configuration**, ajoutez l’URL de votre site (GitHub Pages) dans **Redirect URLs**.
+4. Collez l’URL du projet et la clé **anon public** dans `js/config.js` :
 
 ```js
-const HSK_WORDS = [
-  ["阿姨", "ā yí", "tante (côté maternel)"],
-  ["矮", "ǎi", "petit (taille), bas"],
-  // … 500 lignes, groupées par 20 avec un commentaire /* Jour N */
-];
-window.HSK_WORDS = HSK_WORDS;
+window.HSK_CONFIG = {
+  supabaseUrl: "https://VOTRE-PROJET.supabase.co",
+  supabaseAnonKey: "VOTRE_CLE_ANON_PUBLIC",
+  // ...
+};
 ```
 
-- Le pinyin est écrit **syllabe par syllabe, séparées par une espace** : `bān jí`, `bāng zhù`. Cela permet de colorer chaque syllabe selon son ton (1 = rouge, 2 = orange, 3 = vert, 4 = bleu, ton neutre = gris).
-- Les 20 premiers mots forment le jour 1, les 20 suivants le jour 2, etc. **L'ordre du tableau est le programme** : pour changer un mot de jour, il suffit de le déplacer.
-- Deux mots peuvent partager le même caractère avec un pinyin différent (得 `dé` « obtenir » et 得 `de` particule) : c'est volontaire, chaque entrée est un mot distinct.
+L’application envoie alors un véritable e-mail de confirmation. L’utilisateur ne peut accéder aux modules qu’après validation.
 
-Pour ajouter ou remplacer un mot : dupliquez une ligne et mettez à jour les trois champs. Vérifiez ensuite que le total reste un multiple de 20 (25 jours × 20 = 500).
+### Mesures de sécurité présentes
 
-## 4. Ce que contient l'application
+- **Content-Security-Policy** dans `index.html` : scripts limités au site et à `cdn.jsdelivr.net`, connexions limitées à Supabase et à l’API IA configurée, `object-src 'none'`.
+- **Échappement HTML** des contenus saisis (écriture, chat du professeur) pour éviter les injections XSS.
+- **Mots de passe locaux hachés** avec PBKDF2-SHA-256 (120 000 itérations) lorsque l’API Web Crypto est disponible.
+- **Sessions locales** avec jeton aléatoire et expiration à 30 jours.
+- **Clé `anon` uniquement** : ne jamais mettre la clé `service_role` dans un fichier public.
+- **Aucune clé IA dans le dépôt** : la clé se saisit dans l’interface et reste dans `localStorage`.
 
-**Accueil** — 4 compteurs (mots rencontrés, jours terminés, mots à réviser, jours d'affilée), barre de progression globale, bouton « Continuer », les 25 cartes de jour avec leur pourcentage.
+> Un site statique ne peut pas, à lui seul, garantir une sécurité bancaire. Pour une utilisation réelle à grande échelle, ajoutez les règles RLS Supabase, la limitation de débit et un backend de vérification.
 
-**Vue d'un jour** — quatre onglets :
+---
 
-1. **Liste des 20 mots** : caractère, pinyin coloré, traduction, bouton 🔊 (synthèse vocale chinoise du navigateur), bouton ✓ pour marquer un mot comme su. Le bouton **« Masquer les réponses »** floute pinyin et traduction : c'est l'auto-test le plus rentable.
-2. **Mémoriser** : la séance de 25 minutes en cinq étapes (écouter, fabriquer une image mentale, se tester, écrire, ancrer par un jeu) + la liste des 20 mots.
-3. **Exercices** : six cartes.
-4. **Écrire** : zone de texte avec compteur de caractères, détection des mots du jour réellement utilisés (les puces passent au vert), sauvegarde automatique, trois modèles de phrases et une phrase modèle générée à partir des mots du jour.
+## 10. Pages de détente
 
-**Les six exercices**
+Le module **Détente** propose une pause culturelle :
 
-| Exercice | Principe | Objectif |
-|---|---|---|
-| Paires caractère ↔ pinyin | 5 colonnes de gauche (caractères), 5 de droite (pinyin), cliquer pour associer | fixer la prononciation |
-| Paires caractère ↔ traduction | même mécanique avec le français | fixer le sens |
-| QCM pinyin | un caractère, 4 pinyin, un seul correct | discriminer les tons proches |
-| QCM traduction | un caractère (+ son pinyin), 4 traductions | vérifier le sens |
-| Remets les caractères | pinyin + traduction affichés, banque de caractères (les bons + 4 intrus), cliquer pour construire le mot dans l'ordre | orthographe et ordre des caractères |
-| Écoute et choisis | le mot est prononcé (🔊), 4 caractères possibles (+ bouton « Réécouter ») | compréhension orale |
+- **10 cartes culturelles** (fêtes, habitudes, lieux, vie quotidienne) ;
+- **3 virelangues** pour travailler la prononciation ;
+- **5 devinettes** chinoises avec réponse masquée.
 
-Chaque réponse est corrigée immédiatement (vert/rouge + bonne réponse affichée), enregistre la progression (répétition espacée : 0, 1, 2, 4, 7, 15, 30 jours) et, à la fin, donne le score et la liste des mots ratés.
+---
 
-**Jeux** — *Memory* (8 paires caractère/pinyin, 16 cartes à retourner), *Flash* (le mot s'affiche 2 secondes puis disparaît, choisir le sens), *Sprint 60 s* (un maximum de QCM en une minute, record conservé).
+## 11. Sauvegarde et transfert
 
-**Progrès** — progression jour par jour, les 10 mots les plus fragiles (les plus souvent ratés), export/import de la sauvegarde en `.json`, réinitialisation.
+La progression est stockée dans `localStorage` sous la clé `hsk3_500_state_v1`. Depuis la page **Progrès**, vous pouvez :
 
-**Fiche à imprimer** — accessible depuis l'accueil ou par `#/print` : les 500 mots dans l'ordre, 2 jours par page A4, plus un bouton **Télécharger la liste (.csv)** (colonnes jour, numéro, caractères, pinyin, français, séparateur `;`, ouvrable dans Excel). Le fichier `Fiche_500_mots_HSK3.pdf` fourni dans le dossier est déjà la version imprimée de cette page.
+- exporter la sauvegarde dans un fichier JSON ;
+- réimporter cette sauvegarde sur un autre ordinateur ou navigateur ;
+- réinitialiser la progression.
 
-**Méthode** — la page qui explique comment retenir : images mentales, test actif, écriture, révision espacée, plus six règles d'apprentissage.
+---
 
-## 5. La routine quotidienne (25 minutes)
+## 12. Tests automatiques
 
-1. **5 min** — onglet *Liste* : écouter chaque mot (🔊), répéter trois fois à voix haute en exagérant le ton.
-2. **5 min** — *Mémoriser* : pour chaque mot, inventer un lien son ↔ sens (ex. 搬家 « déménager » = *ban* + *jia* « la maison »).
-3. **5 min** — *Liste* avec « Masquer les réponses » : caractère → pinyin + sens, sans regarder. Plus de 2 secondes d'hésitation = mot non su.
-4. **5 min** — *Écrire* : recopier les mots sur papier, puis composer 3 phrases avec au moins 5 mots du jour.
-5. **5 min** — un jeu (*Memory* ou *Sprint*) pour récupérer les mots sous pression.
+Ouvrez dans un navigateur :
 
-Le lendemain, commencez par le bouton **Réviser** de l'accueil : il ne propose que les mots dont la date de révision est arrivée.
+- `tests/module-test.html` → doit afficher **28/28** ;
+- `tests/feature-test.html?test-fast` → doit afficher **20/20** ;
+- `tests/smoke-test.html` → tests rapides des exercices.
 
-## 6. Sauvegarde et transfert
+Ils vérifient : inscription, code de vérification, accès, 12 leçons, exercices de grammaire, 6 lectures, professeur, robot, culture, compte et statistiques.
 
-La progression est stockée dans le navigateur (`localStorage`, clé `hsk3_500_state_v1`) : elle survit à la fermeture de l'onglet mais **pas** au changement de navigateur ou à un nettoyage des données. Depuis **Progrès**, utilisez *Exporter (.json)* pour archiver, *Importer* pour restaurer sur un autre appareil.
+---
 
-## 7. Personnaliser
+## 13. Publier sur GitHub Pages
 
-- **Couleurs / typographie** : variables CSS en tête de `css/style.css` (`--paper`, `--jade`, `--line`, polices).
-- **Textes de la méthode** : fonction `routes.method` dans `js/app.js`.
-- **Nombre de questions par exercice** : `startExercise` (`sample(ws, 12)` pour les QCM, `sample(ws, 8)` pour « remets les caractères » et l'écoute).
-- **Intervalles de révision** : constante `SRS_DAYS` en haut de `js/app.js`.
+```bash
+git init
+git add .
+git commit -m "Application HSK 3 complete"
+git branch -M main
+git remote add origin https://github.com/VOTRE-COMPTE/hsk3-500.git
+git push -u origin main
+```
 
-## 8. Dépannage
+Puis dans GitHub : **Settings ▸ Pages ▸ Deploy from a branch ▸ main / (root) ▸ Save**.
 
-**Autotest intégré (facultatif).** Ouvrez `tests/smoke-test.html?t=qcm` (ou `t=match`, `t=build`, `t=hide`, `t=memory`, `t=sprint`) : la page simule des clics et écrit le résultat dans le titre de l'onglet (`RESULT …`). C'est ce qui a servi à valider l'application ; vous pouvez le relancer après une modification.
+L’application sera disponible à l’adresse :
 
-- **Pas de son** : la synthèse vocale dépend des voix chinoises installées sur l'ordinateur (Windows : Paramètres ▸ Heure et langue ▸ Parole). L'application choisit automatiquement une voix `zh-CN` si elle existe ; sinon le bouton reste sans effet.
-- **Page blanche** : ouvrez la console (F12) ; vérifiez que `js/data.js` est bien chargé avant `js/app.js` et qu'aucune ligne du tableau n'a de virgule manquante.
-- **Progression perdue** : le navigateur en mode navigation privée efface `localStorage` à la fermeture.
+```text
+https://VOTRE-COMPTE.github.io/hsk3-500/
+```
+
+---
+
+## 14. Personnaliser
+
+- **Couleurs et typographie** : variables CSS en tête de `css/style.css`.
+- **Mots** : `js/data.js`, tableau `[caractère, pinyin, traduction]`.
+- **Leçons de grammaire** : `js/content.js`.
+- **Textes de lecture** : `js/readings.js`.
+- **Nombre de questions** : fonction `startExercise` dans `js/app.js`.
+- **Intervalles de révision** : constante `SRS_DAYS` dans `js/app.js`.
+
+---
+
+## 15. Dépannage
+
+- **Page blanche** : vérifiez que `js/data.js` est chargé avant `js/app.js` et ouvrez la console (`F12`).
+- **Pas de son** : installez une voix chinoise dans les paramètres de langue du système.
+- **Progression perdue** : la navigation privée efface `localStorage` à la fermeture.
+- **Connexion impossible en mode Supabase** : vérifiez `supabaseUrl`, `supabaseAnonKey`, l’option **Confirm email** et les **Redirect URLs**.
+- **GitHub Pages affiche l’ancienne version** : attendez la fin du build dans l’onglet **Actions**, puis rechargez avec `Ctrl + F5`.
+
+---
+
+## Licence et usage
+
+Projet personnel d’apprentissage. Les contenus linguistiques sont fournis à titre pédagogique ; vérifiez les nuances avec un professeur pour un usage académique ou professionnel.

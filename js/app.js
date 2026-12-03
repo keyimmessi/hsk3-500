@@ -14,6 +14,11 @@
   const DAY_COUNT = Math.ceil(TOTAL / PER_DAY); // 25
   const STORE_KEY = "hsk3_500_state_v1";
 
+  const CONTENT = window.HSK_CONTENT || { GRAMMAR: [], READINGS: [], CULTURE: [], TONGUE: [], RIDDLES: [] };
+  const GRAMMAR = CONTENT.GRAMMAR || [];
+  const READINGS = CONTENT.READINGS || [];
+  const AUTH = window.HSK_AUTH || null;
+
   const WORDS = RAW.map(function (w, i) {
     return { id: i, zh: w[0], py: w[1], fr: w[2], day: Math.floor(i / PER_DAY) + 1 };
   });
@@ -30,6 +35,9 @@
       texts: {},          // jour -> texte écrit
       streak: { last: "", count: 0 },
       settings: { hideAnswers: false },
+      grammar: {},        // leçon -> { best, attempts }
+      readings: {},       // texte -> true
+      fun: {},            // éléments de détente déjà vus
     };
     try {
       const raw = localStorage.getItem(STORE_KEY);
@@ -40,6 +48,9 @@
         texts: saved.texts || {},
         streak: saved.streak || base.streak,
         settings: Object.assign(base.settings, saved.settings || {}),
+        grammar: saved.grammar || {},
+        readings: saved.readings || {},
+        fun: saved.fun || {},
       });
     } catch (e) {
       return base;
@@ -79,6 +90,24 @@
   }
 
   function sample(arr, n) { return shuffle(arr).slice(0, n); }
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function stripPunct(s) {
+    return String(s || "").replace(/[。！？，、,.!?\s]/g, "");
+  }
+
+  function userName() {
+    const u = AUTH && AUTH.user ? AUTH.user() : null;
+    return u ? (u.name || u.email.split("@")[0]) : "";
+  }
 
   function wordsOfDay(d) { return WORDS.slice((d - 1) * PER_DAY, d * PER_DAY); }
 
@@ -225,11 +254,24 @@
     window.__flashAnswer = null;
     window.__sprintAnswer = null;
 
+    if (!AUTH || !AUTH.ready()) {
+      app.innerHTML = '<div class="auth-loading"><span class="spinner"></span>Chargement…</div>';
+      return;
+    }
+
+    updateChrome();
+
+    if (!AUTH.user()) {
+      return renderAuthGate();
+    }
+
     const parts = (location.hash || "#/").replace(/^#\//, "").split("/");
-    const name = parts[0] || "home";
+    let name = parts[0] || "home";
+    if (name === "auth") name = "home";
 
     document.querySelectorAll(".nav-btn").forEach(function (b) {
-      b.classList.toggle("active", b.dataset.route === "#/" + name);
+      const r = b.dataset.route.replace(/^#\//, "") || "home";
+      b.classList.toggle("active", r === name || (r === "games" && name === "games"));
     });
 
     let view = routes[name] || routes.home;
@@ -246,48 +288,66 @@
     const due = dueWords().length;
     const next = nextDay();
     const pct = Math.round(learned / TOTAL * 100);
+    const today = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+    const grammarDone = Object.keys(state.grammar || {}).filter(function (k) { return state.grammar[k] && state.grammar[k].best >= 60; }).length;
+    const readingsDone = Object.keys(state.readings || {}).length;
 
-    let cards = "";
+    let chips = "";
     for (let d = 1; d <= DAY_COUNT; d++) {
       const p = dayProgress(d);
-      const ws = wordsOfDay(d);
       const cls = p.learned === PER_DAY ? "done" : (d === next ? "current" : "");
-      cards +=
-        '<button class="day-card ' + cls + '" data-act="open-day" data-day="' + d + '">' +
-        '<span class="day-pct">' + p.pct + '%</span>' +
-        '<div class="day-num">JOUR ' + d + '</div>' +
-        '<div class="day-theme">mots ' + ((d - 1) * PER_DAY + 1) + "–" + (d * PER_DAY) + "</div>" +
-        '<div class="day-words">' + ws.slice(0, 3).map(function (w) { return w.zh; }).join(" ") + " …</div>" +
-        "</button>";
+      chips += '<button class="day-chip ' + cls + '" data-act="open-day" data-day="' + d + '" title="Jour ' + d + ' · ' + p.pct + '%">' + d + "</button>";
     }
 
-    app.innerHTML =
-      '<h2 class="page-title">Ton programme en 25 jours</h2>' +
-      '<p class="page-sub">20 mots par jour, du mot n°1 au mot n°500. Chaque jour : liste, mémorisation, exercices, écriture.</p>' +
+    const plan = [
+      { icon: "📋", title: "Les 20 mots", sub: dayProgress(next).learned + "/20 vus", href: "#/day/" + next + "/list", done: dayProgress(next).learned > 0 },
+      { icon: "🧠", title: "Mémoriser", sub: "Méthode en 25 min", href: "#/day/" + next + "/learn", done: false },
+      { icon: "🏋️", title: "S'exercer", sub: "6 types d'exercices", href: "#/day/" + next + "/ex", done: false },
+      { icon: "✍️", title: "Écrire", sub: "Produire ses phrases", href: "#/day/" + next + "/write", done: false },
+    ];
 
-      '<div class="stats-row">' +
-      '<div class="stat"><div class="stat-value">' + learned + '</div><div class="stat-label">mots rencontrés / 500</div></div>' +
-      '<div class="stat"><div class="stat-value">' + doneDays.length + '</div><div class="stat-label">jours terminés / 25</div></div>' +
-      '<div class="stat"><div class="stat-value">' + due + '</div><div class="stat-label">mots à réviser</div></div>' +
+    app.innerHTML =
+      '<section class="hero">' +
+      '<div class="hero-main">' +
+      '<p class="hero-kicker">' + esc(today) + " · Jour " + next + " / 25</p>" +
+      "<h2>Bonjour " + esc(userName()) + " 👋</h2>" +
+      '<p class="hero-lead">Votre professeur de chinois personnel : 500 mots, 12 leçons de grammaire, 6 lectures et des exercices adaptés à vos erreurs.</p>' +
+      '<div class="hero-actions">' +
+      '<button class="btn" data-act="open-day" data-day="' + next + '">Continuer · jour ' + next + "</button>" +
+      '<button class="btn btn-ghost" data-act="go" data-href="#/teacher">Parler au professeur</button>' +
+      "</div></div>" +
+      '<div class="hero-ring" style="--pct:' + pct + '"><div class="ring-inner"><strong>' + pct + '%</strong><span>' + learned + " / " + TOTAL + " mots</span></div></div>" +
+      "</section>" +
+
+      '<div class="plan-strip">' +
+      plan.map(function (p) {
+        return '<button class="plan-card' + (p.done ? " done" : "") + '" data-act="go" data-href="' + p.href + '">' +
+          '<span class="plan-icon">' + p.icon + "</span><div><strong>" + p.title + "</strong><small>" + p.sub + "</small></div>" +
+          '<span class="plan-check">' + (p.done ? "✓" : "→") + "</span></button>";
+      }).join("") +
+      "</div>" +
+
+      '<div class="stats-row compact">' +
+      '<div class="stat"><div class="stat-value">' + learned + '</div><div class="stat-label">mots rencontrés</div></div>' +
+      '<div class="stat"><div class="stat-value">' + due + '</div><div class="stat-label">à réviser</div></div>' +
+      '<div class="stat"><div class="stat-value">' + grammarDone + '/12</div><div class="stat-label">leçons réussies</div></div>' +
       '<div class="stat"><div class="stat-value">' + state.streak.count + '</div><div class="stat-label">jours d\'affilée</div></div>' +
       "</div>" +
 
-      '<div class="card" style="margin-top:14px">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">' +
-      "<strong>Progression globale</strong><span style=\"font-size:13px;color:var(--ink-soft)\">" + learned + " / " + TOTAL + " mots</span>" +
+      '<p class="section-title">Vos outils</p>' +
+      '<div class="module-grid">' +
+      '<button class="module-card" data-act="go" data-href="#/grammar"><span class="module-icon">📐</span><h3>Grammaire</h3><p>12 leçons expliquées + exercices interactifs.</p><em>' + grammarDone + "/12 terminées</em></button>" +
+      '<button class="module-card" data-act="go" data-href="#/reading"><span class="module-icon">📖</span><h3>Lecture</h3><p>6 textes construits avec les 500 mots, questions et étude.</p><em>' + readingsDone + "/" + READINGS.length + " étudiés</em></button>" +
+      '<button class="module-card" data-act="go" data-href="#/teacher"><span class="module-icon">🎓</span><h3>Professeur</h3><p>Posez vos questions, obtenez un plan et des mini-tests.</p><em>hors ligne + IA optionnelle</em></button>' +
+      '<button class="module-card" data-act="go" data-href="#/robot"><span class="module-icon">🤖</span><h3>Robot</h3><p>Il prononce, vous choisissez le bon caractère ou le bon ton.</p><em>écoute active</em></button>' +
+      '<button class="module-card" data-act="go" data-href="#/games"><span class="module-icon">🎮</span><h3>Jeux</h3><p>Memory, Flash et Sprint pour ancrer sans effort.</p><em>3 jeux</em></button>' +
+      '<button class="module-card" data-act="go" data-href="#/fun"><span class="module-icon">🏮</span><h3>Détente</h3><p>Culture, virelangues et devinettes chinoises.</p><em>pause culturelle</em></button>' +
       "</div>" +
-      bar(pct) +
-      '<div class="progress-meta"><span>' + pct + " %</span><span>objectif : 20 mots / jour</span></div>" +
-      '<div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap">' +
-      '<button class="btn" data-act="open-day" data-day="' + next + '">Continuer · jour ' + next + "</button>" +
-      '<button class="btn btn-ghost" data-act="go" data-href="#/review">Réviser (' + due + ")</button>" +
-      '<button class="btn btn-ghost" data-act="go" data-href="#/method">Comment mémoriser ?</button>' +
-      '<button class="btn btn-ghost" data-act="go" data-href="#/print">Fiche à imprimer</button>' +
-      "</div></div>" +
 
-      '<p class="section-title">Les 25 jours</p>' +
-      '<div class="days-grid">' + cards + "</div>" +
-      '<p class="footer-note">Données enregistrées dans ce navigateur · export possible depuis « Progrès ».</p>';
+      '<p class="section-title">Programme des 25 jours</p>' +
+      '<p class="page-sub" style="margin-bottom:10px">20 mots par jour, du mot n°1 au mot n°500. Cliquez sur un jour pour reprendre.</p>' +
+      '<div class="day-strip">' + chips + "</div>" +
+      '<p class="footer-note">Progression enregistrée dans ce navigateur · export depuis « Progrès » · compte ' + esc(AUTH && AUTH.mode && AUTH.mode() === "supabase" ? "en ligne" : "local (démo)") + ".</p>";
   };
 
   /* ---------- 10. Page méthode ---------- */
@@ -689,7 +749,7 @@
       '<div class="day-header"><div><h2>Atelier d\'écriture · jour ' + d + "</h2>" +
       "<p>Écris 3 phrases (80 caractères minimum) en utilisant au moins 5 mots du jour.</p></div>" +
       '<button class="btn btn-ghost btn-sm" data-act="go" data-href="#/day/' + d + '">Retour</button></div>' +
-      '<div class="card"><textarea class="writer" id="writer" placeholder="Exemple : 我今天搬家，朋友们来帮助我。">' + text + "</textarea>" +
+      '<div class="card"><textarea class="writer" id="writer" placeholder="Exemple : 我今天搬家，朋友们来帮助我。">' + esc(text) + "</textarea>" +
       '<div class="counter"><span id="wcount">0 caractère</span><span id="wused">0 / 20 mots utilisés</span></div>' +
       '<div class="chips" id="chips">' + ws.map(function (w) {
         return '<span class="chip" data-word="' + w.zh + '">' + w.zh + "</span>";
@@ -985,7 +1045,623 @@
       "</div></div>";
   };
 
-  /* ---------- 18. Actions globales ---------- */
+  /* ---------- 17b. Compte, authentification, sécurité ---------- */
+
+  const authUI = { tab: "login", err: "", info: "", pending: null, busy: false };
+
+  function updateChrome() {
+    const chip = $("#user-chip");
+    const av = $("#user-avatar");
+    const u = AUTH && AUTH.user ? AUTH.user() : null;
+    if (chip) chip.textContent = u ? (u.name || u.email.split("@")[0]) : "Se connecter";
+    if (av) av.textContent = u ? (u.name || u.email || "?").charAt(0).toUpperCase() : "?";
+  }
+
+  function authNotice() {
+    if (!AUTH) return "Service de comptes indisponible.";
+    if (AUTH.mode() === "supabase") return "Compte en ligne : vérification par e-mail activée.";
+    return "Mode démonstration local : aucun e-mail réel n'est envoyé. Configurez Supabase dans js/config.js pour activer la vérification par e-mail.";
+  }
+
+  function renderAuthGate() {
+    let body = "";
+
+    if (authUI.pending) {
+      body =
+        '<div class="auth-pending">' +
+        '<div class="auth-big">📧</div>' +
+        "<h2>Vérifiez votre adresse</h2>" +
+        "<p>Un message de confirmation a été préparé pour <strong>" + esc(authUI.pending.email) + "</strong>.</p>" +
+        (authUI.pending.demo
+          ? '<div class="demo-code"><span>Mode démo — code de vérification</span><strong>' + esc(authUI.pending.code) + "</strong><small>Aucun e-mail n'est envoyé hors ligne. Ce code simule le lien de confirmation.</small></div>" +
+            '<form id="verify-form" class="auth-form"><label>Code reçu<input id="auth-code" inputmode="numeric" autocomplete="one-time-code" placeholder="6 chiffres" required></label>' +
+            '<button class="btn auth-submit" type="submit">Confirmer mon compte</button></form>'
+          : '<p class="auth-hint">Ouvrez le lien dans l\'e-mail, puis revenez ici : votre session sera reconnue automatiquement.</p>' +
+            '<button class="btn auth-submit" data-act="auth-check">J\'ai confirmé, actualiser</button>') +
+        '<div class="auth-links"><button class="linklike" data-act="auth-resend">Renvoyer le message</button>' +
+        '<button class="linklike" data-act="auth-back">Changer d\'adresse</button></div>' +
+        (authUI.info ? '<p class="auth-ok">' + esc(authUI.info) + "</p>" : "") +
+        (authUI.err ? '<p class="auth-error">' + esc(authUI.err) + "</p>" : "") +
+        "</div>";
+    } else {
+      const login = authUI.tab === "login";
+      body =
+        '<div class="auth-tabs"><button class="' + (login ? "active" : "") + '" data-act="auth-tab" data-tab="login">Connexion</button>' +
+        '<button class="' + (!login ? "active" : "") + '" data-act="auth-tab" data-tab="signup">Inscription</button></div>' +
+        "<h2>" + (login ? "Bon retour parmi nous" : "Créer votre compte") + "</h2>" +
+        '<p class="auth-sub">' + (login ? "Retrouvez votre progression et vos cours." : "L'accès à l'application est réservé aux personnes inscrites.") + "</p>" +
+        '<form id="auth-form" class="auth-form" data-kind="' + authUI.tab + '">' +
+        (!login ? '<label>Prénom ou pseudo<input id="auth-name" maxlength="40" autocomplete="nickname" placeholder="Ex. Mei" required></label>' : "") +
+        '<label>Adresse e-mail<input id="auth-email" type="email" maxlength="254" autocomplete="email" placeholder="vous@exemple.com" required></label>' +
+        '<label>Mot de passe<input id="auth-pass" type="password" maxlength="128" autocomplete="' + (login ? "current-password" : "new-password") + '" placeholder="8 caractères minimum" minlength="8" required></label>' +
+        (!login ? '<label>Confirmer le mot de passe<input id="auth-pass2" type="password" maxlength="128" autocomplete="new-password" placeholder="Retapez le mot de passe" minlength="8" required></label>' : "") +
+        '<button class="btn auth-submit" type="submit"' + (authUI.busy ? " disabled" : "") + ">" + (authUI.busy ? "Patientez…" : login ? "Se connecter" : "Créer mon compte") + "</button>" +
+        "</form>" +
+        (authUI.err ? '<p class="auth-error">' + esc(authUI.err) + "</p>" : "") +
+        '<div class="auth-links">' + (login ? '<button class="linklike" data-act="auth-reset">Mot de passe oublié ?</button>' : "") +
+        '<span class="auth-secure">🔒 Connexion chiffrée · données locales protégées</span></div>';
+    }
+
+    app.innerHTML =
+      '<div class="auth-wrap">' +
+      '<div class="auth-card"><div class="auth-brand"><span class="brand-hanzi">汉</span><div><strong>HSK 3 · 500 mots</strong><small>Votre professeur de chinois</small></div></div>' + body + "</div>" +
+      '<aside class="auth-side">' +
+      '<h3>Un programme complet, pas une simple liste</h3>' +
+      '<ul><li>500 mots · 25 jours · 20 mots par jour</li><li>12 leçons de grammaire avec exercices</li><li>6 textes de lecture et leur étude détaillée</li><li>Robot d\'écoute, jeux et révisions espacées</li><li>Professeur qui explique et génère des tests</li><li>Progression synchronisée avec votre compte</li></ul>' +
+      '<p class="auth-note">' + esc(authNotice()) + "</p>" +
+      "</aside></div>";
+
+    const form = $("#auth-form");
+    if (form) {
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        submitAuth(form.dataset.kind);
+      });
+    }
+    const vf = $("#verify-form");
+    if (vf) {
+      vf.addEventListener("submit", function (e) {
+        e.preventDefault();
+        const code = $("#auth-code").value;
+        AUTH.verifyLocal(authUI.pending.email, code).then(function (r) {
+          if (r.error) { authUI.err = r.error; renderAuthGate(); return; }
+          authUI.pending = null;
+          go("#/");
+          render();
+          toast("Compte vérifié. Bienvenue !");
+        });
+      });
+    }
+  }
+
+  async function submitAuth(kind) {
+    const email = $("#auth-email").value;
+    const pass = $("#auth-pass").value;
+    const name = kind === "signup" ? $("#auth-name").value : "";
+    authUI.err = "";
+    authUI.info = "";
+
+    if (kind === "signup") {
+      const pass2 = $("#auth-pass2").value;
+      if (pass !== pass2) { authUI.err = "Les deux mots de passe ne correspondent pas."; return renderAuthGate(); }
+      authUI.busy = true;
+      renderAuthGate();
+      const r = await AUTH.signUp(email, pass, name);
+      authUI.busy = false;
+      if (r.error) { authUI.err = r.error; return renderAuthGate(); }
+      authUI.pending = { email: r.email, demo: !!r.demo, code: r.code || "" };
+      return renderAuthGate();
+    }
+
+    authUI.busy = true;
+    renderAuthGate();
+    const r = await AUTH.signIn(email, pass);
+    authUI.busy = false;
+    if (r.error) { authUI.err = r.error; return renderAuthGate(); }
+    if (r.pending) {
+      authUI.pending = { email: r.email, demo: !!r.demo, code: r.code || "" };
+      authUI.info = r.message || "Compte non encore vérifié.";
+      return renderAuthGate();
+    }
+    go("#/");
+    render();
+    toast("Connecté. Bon apprentissage !");
+  }
+
+  routes.account = function () {
+    const u = AUTH.user();
+    if (!u) return renderAuthGate();
+    const cfg = window.HSK_PROF ? window.HSK_PROF.aiConfig() : {};
+    const modeLabel = AUTH.mode() === "supabase" ? "Compte en ligne (Supabase)" : "Compte local (démonstration)";
+
+    app.innerHTML =
+      '<h2 class="page-title">Mon compte</h2>' +
+      '<p class="page-sub">Identité, sécurité et réglages du professeur intelligent.</p>' +
+      '<div class="account-grid">' +
+      '<div class="card"><h3>Profil</h3>' +
+      '<p><strong>' + esc(u.name || u.email.split("@")[0]) + "</strong><br><span class=\"muted\">" + esc(u.email) + "</span></p>" +
+      '<p class="pill">' + esc(modeLabel) + "</p>" +
+      '<p class="muted" style="font-size:13px">Les progrès sont stockés dans ce navigateur. Un compte en ligne permet de retrouver votre session sur cet appareil ; la synchronisation multi-appareils demande une base de données Supabase.</p>' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" data-act="export">Exporter mes progrès</button><button class="btn btn-danger btn-sm" data-act="auth-logout">Se déconnecter</button></div></div>' +
+
+      '<div class="card"><h3>Professeur IA (optionnel)</h3>' +
+      '<p class="muted" style="font-size:13px">Sans clé, le professeur fonctionne hors ligne avec les 12 leçons et les 500 mots. Avec une clé, il répond à des questions ouvertes. La clé reste dans ce navigateur et n\'est jamais publiée.</p>' +
+      '<form id="ai-form" class="auth-form compact-form">' +
+      '<label>Point d\'accès API<input id="ai-endpoint" value="' + esc(cfg.endpoint || "") + '" placeholder="https://api.openai.com/v1/chat/completions"></label>' +
+      '<label>Modèle<input id="ai-model" value="' + esc(cfg.model || "gpt-4o-mini") + '"></label>' +
+      '<label>Clé API<input id="ai-key" type="password" autocomplete="off" placeholder="' + (cfg.key ? "clé enregistrée — laisser vide pour conserver" : "sk-…") + '"></label>' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-sm" type="submit">Enregistrer</button><button class="btn btn-ghost btn-sm" type="button" data-act="ai-clear">Effacer la clé</button></div>' +
+      "</form>" +
+      '<p class="muted" style="font-size:12.5px">Sécurité : n\'utilisez jamais une clé « service_role » ou administrateur dans une application front-end. Une clé API exposée dans un navigateur peut être lue par son propriétaire.</p></div>' +
+
+      '<div class="card"><h3>Sécurité du compte</h3>' +
+      '<ul class="rule-list"><li>Mot de passe : 8 caractères minimum, unique.</li><li>En ligne : confirmation par e-mail obligatoire avant l\'accès.</li><li>Local : code de vérification affiché à l\'écran (démo).</li><li>Ne partagez jamais votre code de vérification.</li><li>Les contenus tiers (IA) sont affichés comme du texte, jamais exécutés.</li></ul></div>' +
+      "</div>";
+
+    const f = $("#ai-form");
+    if (f) f.addEventListener("submit", function (e) {
+      e.preventDefault();
+      const endpoint = $("#ai-endpoint").value.trim();
+      const model = $("#ai-model").value.trim();
+      const key = $("#ai-key").value.trim();
+      let cur = {};
+      try { cur = JSON.parse(localStorage.getItem("hsk3_ai_cfg") || "{}"); } catch (err) { cur = {}; }
+      cur.endpoint = endpoint;
+      cur.model = model;
+      if (key) cur.key = key;
+      localStorage.setItem("hsk3_ai_cfg", JSON.stringify(cur));
+      toast("Réglages IA enregistrés.");
+      render();
+    });
+  };
+
+  /* ---------- 17c. Grammaire ---------- */
+
+  routes.grammar = function (parts) {
+    const id = parts[1];
+    const lesson = id ? GRAMMAR.filter(function (l) { return l.id === id; })[0] : null;
+    if (!lesson) return renderGrammarList();
+
+    if (parts[2] === "ex") return startGrammarQuiz(lesson);
+
+    const g = state.grammar[lesson.id] || { best: 0, attempts: 0 };
+    const idx = GRAMMAR.indexOf(lesson);
+    const nextL = GRAMMAR[idx + 1];
+
+    app.innerHTML =
+      '<div class="lesson-head"><div><p class="kicker">Leçon ' + lesson.num + " / " + GRAMMAR.length + "</p><h2>" + esc(lesson.title) + "</h2><p>" + esc(lesson.goal) + "</p></div>" +
+      '<div class="lesson-score"><strong>' + (g.best || 0) + '%</strong><span>meilleur score</span></div></div>' +
+
+      '<div class="lesson-rules card"><h3>À retenir</h3><ul class="rule-list">' +
+      lesson.rules.map(function (r) {
+        if (r.zh) return "<li><b class=\"zh\">" + esc(r.zh) + "</b> <span class=\"py\">" + esc(r.py || "") + "</span> — " + esc(r.fr) + (r.note ? " <em>(" + esc(r.note) + ")</em>" : "") + "</li>";
+        return "<li><b>" + esc(r.difference || "") + "</b> — " + esc(r.fr) + " <em>(" + esc(r.note || "") + ")</em></li>";
+      }).join("") + "</ul></div>" +
+
+      '<p class="section-title">Exemples</p>' +
+      '<div class="example-grid">' + lesson.examples.map(function (e, i) {
+        return '<div class="example-card"><div class="ex-zh">' + esc(e.zh) + "</div><div class=\"ex-py\">" + py(e.py) + "</div><div class=\"ex-fr\">" + esc(e.fr) + "</div>" +
+          '<button class="audio-btn" data-act="speak" data-text="' + esc(e.zh) + '">🔊</button></div>';
+      }).join("") + "</div>" +
+
+      (lesson.tip ? '<p class="prof-tip card">💡 ' + esc(lesson.tip) + "</p>" : "") +
+      '<div class="lesson-actions"><a class="btn" href="#/grammar/' + lesson.id + '/ex">Faire les ' + lesson.exercises.length + " exercices</a>" +
+      (nextL ? '<a class="btn btn-ghost" href="#/grammar/' + nextL.id + '">Leçon suivante →</a>' : '<a class="btn btn-ghost" href="#/grammar">Toutes les leçons</a>') +
+      '<a class="btn btn-ghost" href="#/teacher">Demander au professeur</a></div>';
+  };
+
+  function renderGrammarList() {
+    let cards = "";
+    GRAMMAR.forEach(function (l) {
+      const g = state.grammar[l.id] || { best: 0 };
+      cards += '<button class="grammar-card" data-act="go" data-href="#/grammar/' + l.id + '">' +
+        '<span class="g-num">' + l.num + "</span>" +
+        "<div><h3>" + esc(l.title) + "</h3><p>" + esc(l.goal) + "</p><small>" + l.exercises.length + " exercices · meilleur score " + (g.best || 0) + "%</small></div>" +
+        '<span class="g-arrow">→</span></button>';
+    });
+    app.innerHTML =
+      '<h2 class="page-title">Grammaire HSK 3</h2>' +
+      '<p class="page-sub">12 leçons progressives, expliquées en français, avec exemples audio et exercices corrigés. Chaque leçon dure 10 à 15 minutes.</p>' +
+      '<div class="grammar-grid">' + cards + "</div>" +
+      '<div class="card"><h3>Ordre conseillé</h3><p class="muted">Suivez les numéros : les classificateurs et les particules 的/地/得 d\'abord, puis 了/过/着, les constructions 把/被, la comparaison et les connecteurs. Revenez sur une leçon dès qu\'une erreur apparaît dans vos exercices.</p></div>';
+  }
+
+  let gquiz = null;
+
+  function startGrammarQuiz(lesson) {
+    gquiz = { lesson: lesson, items: lesson.exercises, i: 0, correct: 0, wrong: [], answered: false, order: null };
+    renderGrammarQ();
+  }
+
+  function renderGrammarQ() {
+    if (!gquiz) return;
+    const q = gquiz.items[gquiz.i];
+    if (!q) return finishGrammar();
+    let prompt = "";
+    let body = "";
+
+    if (q.type === "qcm") {
+      prompt = '<div class="quiz-question">' + esc(q.q) + "</div>";
+      body = '<div class="options">' + q.options.map(function (o, k) {
+        return '<button class="option" data-act="g-answer" data-ok="' + (k === q.answer) + '">' + esc(o) + "</button>";
+      }).join("") + "</div>";
+    } else if (q.type === "fill") {
+      prompt = '<div class="quiz-sentence">' + esc(q.before) + '<span class="blank">…</span>' + esc(q.after) + "</div>";
+      body = '<div class="options">' + q.options.map(function (o) {
+        return '<button class="option" data-act="g-answer" data-ok="' + (o === q.answer) + '">' + esc(o) + "</button>";
+      }).join("") + "</div>";
+    } else {
+      const tokens = q.tokens.slice();
+      if (!gquiz.order || gquiz.order.i !== gquiz.i) {
+        gquiz.order = { bank: shuffle(tokens), picked: [], i: gquiz.i };
+      }
+      const o = gquiz.order;
+      prompt = '<div class="quiz-question">Remets les éléments dans l\'ordre :</div>';
+      body = '<div class="build-slots order-slots">' + tokens.map(function (_, k) {
+        return '<div class="slot' + (o.picked[k] != null ? " filled" : "") + '">' + (o.picked[k] != null ? esc(o.bank[o.picked[k]]) : "") + "</div>";
+      }).join("") + "</div>" +
+        '<div class="char-bank">' + o.bank.map(function (tok, k) {
+          const used = o.picked.indexOf(k) !== -1;
+          return '<button class="char-tile word-tile" data-act="g-token" data-idx="' + k + '"' + (used ? " disabled" : "") + ">" + esc(tok) + "</button>";
+        }).join("") + "</div>" +
+        '<div style="margin-top:10px"><button class="btn btn-ghost btn-sm" data-act="g-undo">Effacer</button></div>';
+    }
+
+    app.innerHTML =
+      '<div class="quiz-card"><div class="quiz-progress">Leçon ' + gquiz.lesson.num + " · " + (gquiz.i + 1) + " / " + gquiz.items.length + " · score " + gquiz.correct + "</div>" +
+      bar(Math.round(gquiz.i / gquiz.items.length * 100)) + prompt + body +
+      '<div class="feedback" id="gfb"></div>' +
+      '<div class="quiz-footer"><a class="btn btn-ghost btn-sm" href="#/grammar/' + gquiz.lesson.id + '">Quitter</a></div></div>';
+  }
+
+  function gAnswer(ok) {
+    if (!gquiz || gquiz.answered) return;
+    gquiz.answered = true;
+    const q = gquiz.items[gquiz.i];
+    const fb = $("#gfb");
+    if (ok) { gquiz.correct += 1; fb.className = "feedback ok"; fb.textContent = "Correct ! " + (q.why || ""); }
+    else { gquiz.wrong.push(q); fb.className = "feedback no"; fb.textContent = "À revoir : " + (q.why || ""); }
+    document.querySelectorAll(".option").forEach(function (b) {
+      b.disabled = true;
+      if (b.dataset.ok === "true") b.classList.add("right");
+    });
+    later(function () {
+      gquiz.i += 1;
+      gquiz.answered = false;
+      if (gquiz.i >= gquiz.items.length) finishGrammar();
+      else renderGrammarQ();
+    }, ok ? 1000 : 1900);
+  }
+
+  function gToken(idx) {
+    if (!gquiz || gquiz.answered || !gquiz.order) return;
+    const o = gquiz.order;
+    if (o.picked.indexOf(idx) !== -1) return;
+    o.picked.push(idx);
+    const q = gquiz.items[gquiz.i];
+    if (o.picked.length === q.tokens.length) {
+      const built = o.picked.map(function (k) { return o.bank[k]; }).join("");
+      const ok = stripPunct(built) === stripPunct(q.answer);
+      gAnswer(ok);
+      if (!ok) {
+        const fb = $("#gfb");
+        if (fb) fb.textContent = "La phrase correcte : " + q.answer + " — " + (q.why || "");
+      }
+      return;
+    }
+    renderGrammarQ();
+  }
+
+  function finishGrammar() {
+    const total = gquiz.items.length;
+    const pct = Math.round(gquiz.correct / total * 100);
+    const l = gquiz.lesson;
+    const prev = state.grammar[l.id] || { best: 0, attempts: 0 };
+    state.grammar[l.id] = { best: Math.max(prev.best || 0, pct), attempts: (prev.attempts || 0) + 1 };
+    save();
+
+    app.innerHTML =
+      '<div class="quiz-card"><div style="font-size:40px">' + (pct >= 80 ? "🎉" : pct >= 50 ? "👍" : "💪") + "</div>" +
+      '<h2 style="font-size:22px;margin:8px 0">' + gquiz.correct + " / " + total + " (" + pct + " %)</h2>" +
+      '<p class="muted">' + (pct >= 80 ? "Leçon maîtrisée. Continuez vers la suivante." : "Relisez les règles, puis refaites la série : les erreurs doivent devenir des automatismes.") + "</p>" +
+      (gquiz.wrong.length ? '<div class="wrong-list">' + gquiz.wrong.map(function (q) { return "<p>• " + esc(q.why || q.q || "") + "</p>"; }).join("") + "</div>" : "") +
+      '<div class="quiz-footer"><a class="btn" href="#/grammar/' + l.id + '">Relire la leçon</a><a class="btn btn-ghost" href="#/grammar/' + l.id + '/ex">Refaire</a><a class="btn btn-ghost" href="#/grammar">Toutes les leçons</a></div></div>';
+  }
+
+  /* ---------- 17d. Lectures ---------- */
+
+  let readingShowFr = false;
+  let readingState = null;
+
+  routes.reading = function (parts) {
+    const id = parts[1];
+    const r = id ? READINGS.filter(function (x) { return x.id === id; })[0] : null;
+    if (!r) return renderReadingList();
+
+    if (!readingState || readingState.id !== r.id) readingState = { id: r.id, answers: {}, showFr: false };
+
+    const done = !!state.readings[r.id];
+    const answered = Object.keys(readingState.answers).length;
+    const correct = r.questions.filter(function (q, i) { return readingState.answers[i] === q.answer; }).length;
+
+    app.innerHTML =
+      '<div class="reading-head"><div><p class="kicker">Lecture ' + r.num + " / " + READINGS.length + "</p><h2>" + esc(r.title) + "</h2></div>" +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" data-act="reading-fr">' + (readingState.showFr ? "Masquer le français" : "Afficher le français") + "</button>" +
+      '<button class="btn btn-ghost btn-sm" data-act="speak" data-text="' + esc(r.text) + '">🔊 Écouter</button>' +
+      '<a class="btn btn-ghost btn-sm" href="#/reading">Autres textes</a></div></div>' +
+
+      '<div class="reading-text card"><p class="zh">' + esc(r.text) + "</p>" +
+      (readingState.showFr ? '<p class="reading-fr">' + esc(r.fr) + "</p>" : '<p class="muted small">Lisez d\'abord sans traduire. Cliquez sur « Afficher le français » pour vérifier.</p>') +
+      "</div>" +
+
+      '<div class="reading-grid">' +
+      '<div class="card"><h3>Vocabulaire clé</h3><div class="glossary">' + r.glossary.map(function (g) {
+        return '<button class="gloss" data-act="speak" data-text="' + esc(g[0]) + '"><b class="zh">' + esc(g[0]) + "</b><span class=\"py\">" + py(g[1]) + "</span><span class=\"fr\">" + esc(g[2]) + "</span></button>";
+      }).join("") + "</div></div>" +
+      '<div class="card"><h3>Point de grammaire</h3><p>' + esc(r.note) + "</p><p class=\"muted small\">Retrouvez la leçon correspondante dans l\'onglet Grammaire.</p></div>" +
+      "</div>" +
+
+      '<p class="section-title">Étude du texte</p>' +
+      '<p class="page-sub" style="margin-bottom:12px">Répondez sans relire la traduction. Chaque réponse est expliquée.</p>' +
+      '<div class="reading-questions">' + r.questions.map(function (q, qi) {
+        const picked = readingState.answers[qi];
+        return '<div class="card question-card"><h3>' + (qi + 1) + ". " + esc(q.q) + "</h3><div class=\"options\">" +
+          q.options.map(function (o, oi) {
+            let cls = "option";
+            if (picked != null) {
+              if (oi === q.answer) cls += " right";
+              else if (oi === picked) cls += " wrong";
+            }
+            return '<button class="' + cls + '" data-act="rd-answer" data-q="' + qi + '" data-o="' + oi + '"' + (picked != null ? " disabled" : "") + ">" + esc(o) + "</button>";
+          }).join("") + "</div>" +
+          (picked != null ? '<p class="feedback ' + (picked === q.answer ? "ok" : "no") + '">' + esc(q.why) + "</p>" : "") +
+          "</div>";
+      }).join("") + "</div>" +
+
+      '<div class="reading-summary card"><div><strong>' + correct + " / " + r.questions.length + "</strong><p class=\"muted\">bonnes réponses" + (answered < r.questions.length ? " · " + (r.questions.length - answered) + " question(s) restante(s)" : "") + "</p></div>" +
+      (done ? '<p class="pill">Texte étudié ✓</p>' : '<button class="btn" data-act="reading-done">Marquer comme étudié</button>') +
+      "</div>" +
+
+      '<div class="card"><h3>Pour aller plus loin</h3><ul class="rule-list">' + r.open.map(function (o) { return "<li>" + esc(o) + "</li>"; }).join("") + "</ul>" +
+      '<p class="muted small">Répondez à l\'oral ou dans l\'atelier d\'écriture. Production = mémorisation.</p></div>';
+  };
+
+  function renderReadingList() {
+    let cards = "";
+    READINGS.forEach(function (r) {
+      const done = !!state.readings[r.id];
+      cards += '<button class="reading-card' + (done ? " done" : "") + '" data-act="go" data-href="#/reading/' + r.id + '">' +
+        '<span class="reading-num">' + r.num + "</span><div><h3>" + esc(r.title) + "</h3><p class=\"zh small\">" + esc(r.text.slice(0, 30)) + "…</p><small>" + r.questions.length + " questions · " + (done ? "étudié ✓" : "à étudier") + "</small></div></button>";
+    });
+    app.innerHTML =
+      '<h2 class="page-title">Lectures HSK 3</h2>' +
+      '<p class="page-sub">Six textes construits avec les 500 mots du programme. Lisez sans traduire, puis vérifiez le sens, le vocabulaire et les questions.</p>' +
+      '<div class="reading-list">' + cards + "</div>" +
+      '<div class="card"><h3>Comment travailler un texte</h3><ol class="rule-list"><li>Lisez une première fois sans dictionnaire, même si tout n\'est pas clair.</li><li>Repérez les mots connus et devinez le reste par le contexte.</li><li>Vérifiez avec la traduction, puis relisez à voix haute.</li><li>Répondez aux questions sans regarder le texte.</li><li>Réutilisez 5 mots du texte dans vos propres phrases.</li></ol></div>';
+  }
+
+  /* ---------- 17e. Professeur ---------- */
+
+  let chat = [];
+  let chatBusy = false;
+
+  function teacherCtx() {
+    const weak = WORDS.filter(function (w) { return status(w.id).wrong > 0; })
+      .sort(function (a, b) { return status(b.id).wrong - status(a.id).wrong; }).slice(0, 6)
+      .map(function (w) { return w.zh + " (" + w.fr + ")"; });
+    return { due: dueWords().length, day: nextDay(), weak: weak };
+  }
+
+  function renderTeacher() {
+    const ai = window.HSK_PROF ? window.HSK_PROF.aiConfig() : {};
+    const connected = !!ai.key;
+    let log = "";
+    if (!chat.length) {
+      log = '<div class="chat-empty"><div class="chat-avatar">🎓</div><h3>Votre professeur</h3>' +
+        "<p>Je connais les 500 mots, les 12 leçons de grammaire et les 6 lectures. Posez une question ou choisissez une suggestion.</p>" +
+        '<p class="muted small">' + (connected ? "Mode IA connectée : questions ouvertes possibles." : "Mode hors ligne : réponses issues du programme. Activez une clé dans Compte pour l\'IA générative.") + "</p></div>";
+    } else {
+      log = chat.map(function (m) {
+        return '<div class="chat-msg ' + m.role + '">' + (m.role === "user" ? esc(m.text) : m.html) + "</div>";
+      }).join("");
+    }
+
+    app.innerHTML =
+      '<div class="teacher-head"><div><p class="kicker">Professeur de chinois</p><h2>Une question ? Un plan ? Un test ?</h2><p class="muted">Explications, exemples audio et exercices ciblés sur vos erreurs.</p></div>' +
+      '<span class="pill ' + (connected ? "online" : "") + '">' + (connected ? "IA connectée" : "Hors ligne") + "</span></div>" +
+      '<div class="chat-box" id="chat-box">' + log + "</div>" +
+      '<div class="chat-chips">' + (window.HSK_PROF ? window.HSK_PROF.suggestions : []).map(function (s) {
+        return '<button class="chip" data-act="prof-ask" data-q="' + esc(s) + '">' + esc(s) + "</button>";
+      }).join("") + "</div>" +
+      '<form id="prof-form" class="chat-form"><input id="prof-input" maxlength="600" placeholder="Ex. Explique-moi la différence entre 了 et 过…" autocomplete="off"' + (chatBusy ? " disabled" : "") + '>' +
+      '<button class="btn" type="submit"' + (chatBusy ? " disabled" : "") + ">" + (chatBusy ? "…" : "Envoyer") + "</button></form>" +
+      '<p class="muted small">Le professeur peut se tromper. Vérifiez toujours avec une source ou demandez une reformulation.</p>';
+
+    const box = $("#chat-box");
+    if (box) box.scrollTop = box.scrollHeight;
+
+    const f = $("#prof-form");
+    if (f) f.addEventListener("submit", function (e) {
+      e.preventDefault();
+      const v = $("#prof-input").value.trim();
+      if (v) askTeacher(v);
+    });
+  }
+
+  async function askTeacher(text) {
+    if (chatBusy) return;
+    chat.push({ role: "user", text: text });
+    chatBusy = true;
+    renderTeacher();
+
+    const prof = window.HSK_PROF;
+    let html = "";
+    const ai = prof ? prof.aiConfig() : {};
+    if (prof && ai.key) {
+      try {
+        const history = chat.slice(-6).map(function (m) {
+          return { role: m.role === "user" ? "user" : "assistant", content: m.role === "user" ? m.text : (m.plain || "") };
+        });
+        const out = await prof.askAI(history, teacherCtx());
+        html = "<div class='prof-block ai-answer'><p>" + esc(out).replace(/\n/g, "<br>") + "</p></div>";
+        chat.push({ role: "prof", html: html, plain: out });
+        chatBusy = false;
+        return renderTeacher();
+      } catch (err) {
+        html = "<div class='prof-block'><p class='auth-error'>L'IA n'a pas répondu (" + esc(err.message) + "). Voici la réponse hors ligne :</p></div>";
+      }
+    }
+
+    const ans = prof ? prof.answer(text, teacherCtx()) : { html: "<p>Professeur indisponible.</p>" };
+    chat.push({ role: "prof", html: html + ans.html });
+    chatBusy = false;
+    renderTeacher();
+  }
+
+  routes.teacher = function () { renderTeacher(); };
+
+  /* ---------- 17f. Robot d'écoute ---------- */
+
+  const TONE_ITEMS = [
+    { zh: "妈", py: "mā", options: ["mā", "má", "mǎ", "mà"], answer: 0 },
+    { zh: "十", py: "shí", options: ["shī", "shí", "shǐ", "shì"], answer: 1 },
+    { zh: "马", py: "mǎ", options: ["mā", "má", "mǎ", "mà"], answer: 2 },
+    { zh: "树", py: "shù", options: ["shū", "shú", "shǔ", "shù"], answer: 3 },
+    { zh: "问", py: "wèn", options: ["wēn", "wén", "wěn", "wèn"], answer: 3 },
+    { zh: "医", py: "yī", options: ["yī", "yí", "yǐ", "yì"], answer: 0 },
+    { zh: "钱", py: "qián", options: ["qiān", "qián", "qiǎn", "qiàn"], answer: 1 },
+    { zh: "父", py: "fù", options: ["fū", "fú", "fǔ", "fù"], answer: 3 },
+    { zh: "书", py: "shū", options: ["shū", "shú", "shǔ", "shù"], answer: 0 },
+    { zh: "卖", py: "mài", options: ["māi", "mái", "mǎi", "mài"], answer: 3 },
+  ];
+
+  let robot = null;
+
+  routes.robot = function () {
+    if (!robot || !robot.active) {
+      app.innerHTML =
+        '<h2 class="page-title">Le robot d\'écoute</h2>' +
+        '<p class="page-sub">Le robot prononce un mot ou une syllabe. À vous de choisir le bon caractère ou le bon ton. 10 questions, 3 vies.</p>' +
+        '<div class="robot-intro"><div class="robot-face">🤖</div><div><h3>Deux modes</h3><p>« Mots » : il dit un mot, choisissez les bons caractères. « Tons » : il dit une syllabe, choisissez le pinyin avec le bon ton.</p></div></div>' +
+        '<div class="exercise-grid">' +
+        '<button class="exercise-card" data-act="robot-start" data-mode="mots"><span class="ex-icon">🤖</span><h3>Mots</h3><p>Écouter le mot et choisir les caractères parmi quatre propositions.</p></button>' +
+        '<button class="exercise-card" data-act="robot-start" data-mode="tons"><span class="ex-icon">🎵</span><h3>Tons</h3><p>Écouter une syllabe et distinguer le ton : mā, má, mǎ ou mà ?</p></button>' +
+        "</div>";
+      return;
+    }
+
+    if (robot.finished) return renderRobotEnd();
+
+    const q = robot.items[robot.i];
+    const opts = robot.options;
+    app.innerHTML =
+      '<div class="robot-game"><div class="robot-panel"><div class="robot-face" id="robot-face">' + (robot.mood === "bad" ? "😵" : robot.mood === "good" ? "😊" : "🤖") + "</div>" +
+      '<div class="robot-bubble">' + (robot.mode === "tons" ? "Quel est le ton de ce que je prononce ?" : "Quel mot ai-je prononcé ?") + "</div></div>" +
+      '<div class="robot-hud"><span>Question ' + (robot.i + 1) + " / " + robot.total + "</span><span>Score " + robot.score + "</span><span>" + "❤️".repeat(Math.max(0, robot.lives)) + "</span></div>" +
+      '<div class="options">' + opts.map(function (o, k) {
+        const label = robot.mode === "tons" ? '<span class="py">' + o.py + "</span>" : '<span class="zh" style="font-size:24px">' + o.zh + "</span>";
+        return '<button class="option robot-option" data-act="robot-answer" data-k="' + k + '">' + label + "</button>";
+      }).join("") + "</div>" +
+      '<div class="feedback" id="robot-fb"></div>' +
+      '<div class="quiz-footer"><button class="btn btn-ghost btn-sm" data-act="robot-replay">🔊 Réécouter</button>' +
+      '<button class="btn btn-ghost btn-sm" data-act="go" data-href="#/robot">Changer de mode</button></div></div>';
+
+    later(function () { speak(q.zh || q.py); }, 300);
+  };
+
+  function startRobot(mode) {
+    const pool = mode === "mots" ? wordsOfDay(nextDay()).concat(wordsOfDay(Math.max(1, nextDay() - 1))) : TONE_ITEMS;
+    const items = mode === "tons" ? sample(TONE_ITEMS, 10) : sample(pool, 10);
+    robot = { active: true, mode: mode, items: items, i: 0, total: items.length, score: 0, lives: 3, answered: false, mood: "idle", finished: false, options: [], current: null, prevDay: nextDay() };
+    nextRobotQ();
+  }
+
+  function nextRobotQ() {
+    if (!robot) return;
+    if (robot.i >= robot.items.length || robot.lives <= 0) { robot.finished = true; return renderRobotEnd(); }
+    const q = robot.items[robot.i];
+    robot.answered = false;
+    robot.mood = "idle";
+    if (robot.mode === "tons") {
+      robot.options = q.options.map(function (p) { return { py: p }; });
+    } else {
+      const others = sample(robot.items.filter(function (w) { return w.id !== q.id; }), 3);
+      robot.options = shuffle([q].concat(others));
+    }
+    routes.robot();
+  }
+
+  function robotAnswer(k) {
+    if (!robot || robot.answered) return;
+    const q = robot.items[robot.i];
+    let ok = false;
+    if (robot.mode === "tons") ok = k === q.answer;
+    else ok = robot.options[k] && robot.options[k].id === q.id;
+    robot.answered = true;
+    if (ok) { robot.score += 1; robot.mood = "good"; if (q.id != null) grade(q.id, true); }
+    else { robot.lives -= 1; robot.mood = "bad"; if (q.id != null) grade(q.id, false); }
+    const fb = $("#robot-fb");
+    const face = $("#robot-face");
+    if (face) face.textContent = robot.mood === "good" ? "😊" : "😵";
+    if (fb) {
+      fb.className = "feedback " + (ok ? "ok" : "no");
+      fb.textContent = ok ? "Oui ! " + q.zh + " · " + q.py : "C'était " + q.zh + " · " + q.py + (q.fr ? " — " + q.fr : "");
+    }
+    later(function () {
+      robot.i += 1;
+      if (robot.i >= robot.items.length || robot.lives <= 0) { robot.finished = true; renderRobotEnd(); }
+      else nextRobotQ();
+    }, ok ? 900 : 1700);
+  }
+
+  function renderRobotEnd() {
+    const pct = Math.round(robot.score / robot.total * 100);
+    app.innerHTML =
+      '<div class="quiz-card"><div class="robot-face big">' + (pct >= 70 ? "🤖🎉" : "🤖💪") + "</div>" +
+      '<h2 style="font-size:22px;margin:8px 0">' + robot.score + " / " + robot.total + "</h2>" +
+      '<p class="muted">' + (pct >= 70 ? "Votre oreille progresse. Essayez le mode Tons pour affiner." : "Réécoutez chaque mot, puis revenez : la discrimination auditive se construit par répétition.") + "</p>" +
+      '<div class="quiz-footer"><button class="btn" data-act="robot-start" data-mode="' + robot.mode + '">Rejouer</button>' +
+      '<button class="btn btn-ghost" data-act="robot-start" data-mode="' + (robot.mode === "tons" ? "mots" : "tons") + '">' + (robot.mode === "tons" ? "Mode Mots" : "Mode Tons") + "</button>" +
+      '<button class="btn btn-ghost" data-act="go" data-href="#/day/' + robot.prevDay + '">Retour au jour</button></div></div>';
+  }
+
+  /* ---------- 17g. Détente ---------- */
+
+  routes.fun = function () {
+    const CULTURE = CONTENT.CULTURE || [];
+    const TONGUE = CONTENT.TONGUE || [];
+    const RIDDLES = CONTENT.RIDDLES || [];
+
+    app.innerHTML =
+      '<h2 class="page-title">Détente culturelle</h2>' +
+      '<p class="page-sub">Une pause de cinq minutes pour rencontrer la Chine autrement : culture, virelangues et devinettes de caractères.</p>' +
+
+      '<p class="section-title">Cartes culture</p>' +
+      '<div class="culture-grid">' + CULTURE.map(function (c, i) {
+        return '<div class="culture-card"><span class="culture-num">' + (i + 1) + "</span><h3 class=\"zh\">" + esc(c.title) + '</h3><p class="py">' + esc(c.py) + "</p><p>" + esc(c.fr) + "</p></div>";
+      }).join("") + "</div>" +
+
+      '<p class="section-title">Virelangues</p>' +
+      '<div class="tongue-grid">' + TONGUE.map(function (t) {
+        return '<div class="card tongue-card"><p class="zh">' + esc(t.text) + '</p><p class="py">' + py(t.py) + "</p><p class=\"muted small\">" + esc(t.tip) + "</p>" +
+          '<button class="btn btn-ghost btn-sm" data-act="speak" data-text="' + esc(t.text) + '">🔊 Écouter</button></div>';
+      }).join("") + "</div>" +
+
+      '<p class="section-title">Devinettes de caractères</p>' +
+      '<div class="riddle-list">' + RIDDLES.map(function (r, i) {
+        const shown = !!state.fun["r" + i];
+        return '<div class="riddle-card"><p class="zh">' + esc(r.q) + "</p>" +
+          (shown ? '<p class="riddle-answer">Réponse : <b class="zh">' + esc(r.a) + "</b> — " + esc(r.why) + "</p>" : '<button class="btn btn-ghost btn-sm" data-act="riddle" data-i="' + i + '">Voir la réponse</button>') +
+          "</div>";
+      }).join("") + "</div>" +
+
+      '<div class="card"><h3>Envie de jouer ?</h3><p class="muted">Memory, Flash et Sprint sont dans l\'onglet Jeux.</p><a class="btn btn-ghost" href="#/games">Ouvrir les jeux</a></div>';
+  };
+
+  /* ---------- 17h. Réglages rapides ---------- */
+
+  routes.settings = function () { go("#/account"); };
+
 
   let lastFlash = null;
 
@@ -1128,6 +1804,118 @@
       return;
     }
 
+    if (act === "auth-tab") {
+      authUI.tab = t.dataset.tab;
+      authUI.err = "";
+      renderAuthGate();
+      return;
+    }
+
+    if (act === "auth-back") {
+      authUI.pending = null;
+      authUI.err = "";
+      renderAuthGate();
+      return;
+    }
+
+    if (act === "auth-resend" && authUI.pending) {
+      AUTH.resend(authUI.pending.email).then(function (r) {
+        if (r.error) { authUI.err = r.error; return renderAuthGate(); }
+        if (r.demo && r.code) authUI.pending.code = r.code;
+        authUI.info = "Message renvoyé" + (r.demo ? " (code démo : " + r.code + ")" : "") + ".";
+        authUI.err = "";
+        renderAuthGate();
+      });
+      return;
+    }
+
+    if (act === "auth-check") {
+      location.reload();
+      return;
+    }
+
+    if (act === "auth-reset") {
+      const email = window.prompt("Adresse e-mail du compte :", $("#auth-email") ? $("#auth-email").value : "");
+      if (!email) return;
+      AUTH.resetPassword(email).then(function (r) {
+        if (r.error) { authUI.err = r.error; renderAuthGate(); }
+        else { authUI.info = "Si un compte existe, un e-mail de réinitialisation a été envoyé."; renderAuthGate(); }
+      });
+      return;
+    }
+
+    if (act === "auth-logout") {
+      AUTH.signOut().then(function () {
+        chat = [];
+        go("#/");
+        render();
+        toast("Déconnecté.");
+      });
+      return;
+    }
+
+    if (act === "ai-clear") {
+      try {
+        const cur = JSON.parse(localStorage.getItem("hsk3_ai_cfg") || "{}");
+        delete cur.key;
+        localStorage.setItem("hsk3_ai_cfg", JSON.stringify(cur));
+      } catch (e) { /* ignore */ }
+      toast("Clé IA effacée.");
+      render();
+      return;
+    }
+
+    if (act === "g-answer") { gAnswer(t.dataset.ok === "true"); return; }
+    if (act === "g-token") { gToken(Number(t.dataset.idx)); return; }
+    if (act === "g-undo" && gquiz && gquiz.order && !gquiz.answered) {
+      gquiz.order.picked.pop();
+      renderGrammarQ();
+      return;
+    }
+
+    if (act === "rd-answer" && readingState) {
+      const qi = Number(t.dataset.q);
+      const oi = Number(t.dataset.o);
+      if (readingState.answers[qi] != null) return;
+      readingState.answers[qi] = oi;
+      const id = readingState.id;
+      routes.reading(["reading", id]);
+      return;
+    }
+
+    if (act === "reading-fr" && readingState) {
+      readingState.showFr = !readingState.showFr;
+      routes.reading(["reading", readingState.id]);
+      return;
+    }
+
+    if (act === "reading-done" && readingState) {
+      state.readings[readingState.id] = true;
+      save();
+      routes.reading(["reading", readingState.id]);
+      toast("Texte marqué comme étudié.");
+      return;
+    }
+
+    if (act === "prof-ask") { askTeacher(t.dataset.q); return; }
+
+    if (act === "robot-start") { startRobot(t.dataset.mode); return; }
+
+    if (act === "robot-answer") { robotAnswer(Number(t.dataset.k)); return; }
+
+    if (act === "robot-replay" && robot && robot.items[robot.i]) {
+      const q = robot.items[robot.i];
+      speak(q.zh || q.py);
+      return;
+    }
+
+    if (act === "riddle") {
+      state.fun["r" + t.dataset.i] = true;
+      save();
+      render();
+      return;
+    }
+
     if (act === "export") {
       const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
       const a = document.createElement("a");
@@ -1167,6 +1955,7 @@
       if (!confirm("Effacer tous les progrès enregistrés ?")) return;
       localStorage.removeItem(STORE_KEY);
       state.items = {}; state.texts = {}; state.streak = { last: "", count: 0 };
+      state.grammar = {}; state.readings = {}; state.fun = {};
       save();
       render();
       toast("Progrès réinitialisés.");
@@ -1185,13 +1974,25 @@
   /* ---------- 20. Boutons d'en-tête ---------- */
 
   const reviewBtn = document.getElementById("btn-review-top");
-  if (reviewBtn) reviewBtn.addEventListener("click", function () { go("#/review"); });
+  if (reviewBtn) reviewBtn.addEventListener("click", function () {
+    if (!AUTH || !AUTH.user()) { renderAuthGate(); return; }
+    go("#/review");
+  });
 
   const methodBtn = document.getElementById("btn-method-top");
   if (methodBtn) methodBtn.addEventListener("click", function () { go("#/method"); });
 
+  const accountBtn = document.getElementById("btn-account");
+  if (accountBtn) accountBtn.addEventListener("click", function () {
+    if (!AUTH || !AUTH.user()) { renderAuthGate(); return; }
+    go("#/account");
+  });
+
   document.querySelectorAll(".nav-btn").forEach(function (b) {
-    b.addEventListener("click", function () { go(b.dataset.route); });
+    b.addEventListener("click", function () {
+      if (!AUTH || !AUTH.user()) { renderAuthGate(); return; }
+      go(b.dataset.route);
+    });
   });
 
   /* ---------- 21. Démarrage ---------- */
@@ -1202,6 +2003,18 @@
   }
 
   if (!location.hash) location.hash = "#/";
-  render();
+
+  if (AUTH) {
+    AUTH.onChange(function () {
+      updateChrome();
+      if (AUTH.ready()) render();
+    });
+    AUTH.init().then(function () {
+      updateChrome();
+      render();
+    });
+  } else {
+    app.innerHTML = '<div class="auth-loading">Service de comptes indisponible.</div>';
+  }
 })();
 
